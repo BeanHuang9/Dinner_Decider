@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dinner Decider</title>
+  <style>
+    :root{
+      --bg:#ffe9f1; --bg2:#ffd9e8; --card:#fff6fa;
+      --accent:#ff6ea9; --accent2:#ff9ac2;
+      --text:#5b3348; --muted:#9a6d82; --ring:#ffc6da;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      background:
+        radial-gradient(1200px 800px at 80% -10%, rgba(255,174,209,.25), transparent 60%),
+        radial-gradient(1200px 800px at -10% 110%, rgba(255,201,224,.35), transparent 60%),
+        linear-gradient(180deg, var(--bg), var(--bg2));
+      color:var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Segoe UI", Roboto, Helvetica, Arial;
+      padding:20px;
+      overflow-x:hidden;
+    }
+    /* Floating hearts background */
+    .hearts{position:fixed; inset:0; pointer-events:none; overflow:hidden}
+    .heart{
+      position:absolute; width:20px; height:20px; transform: rotate(45deg);
+      background: var(--accent2);
+      animation: float 12s linear infinite; opacity:.5;
+    }
+    .heart::before, .heart::after{
+      content:""; position:absolute; width:20px; height:20px; border-radius:50%;
+      background: inherit;
+    }
+    .heart::before{ left:-10px; top:0 }
+    .heart::after{ top:-10px; left:0 }
+    @keyframes float{
+      0%{ transform: translateY(110vh) rotate(45deg) scale(.7)}
+      100%{ transform: translateY(-20vh) rotate(45deg) scale(1.1)}
+    }
+    .app{width:min(900px, 100%); margin:0 auto; position:relative; z-index:1;}
+    header{text-align:center; padding:10px 12px 0;}
+    .ribbon{display:inline-block; padding:.25rem .8rem; border-radius:999px; background:#fff; border:2px solid var(--ring); color:var(--muted); font-size:12px;}
+    h1{ margin:.4rem 0 .2rem; font-size:clamp(22px, 4vw, 34px); letter-spacing:.8px }
+    .subtitle{ color:var(--muted); font-size:14px; margin:.2rem 0 1rem }
+    .layout{ display:grid; gap:18px; grid-template-columns: 1.2fr .8fr; }
+    .card{background: var(--card); border:2px solid var(--ring); border-radius:18px; box-shadow: 0 10px 24px rgba(255,0,90,.08); padding:16px;}
+    .steps{ display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px }
+    .step{flex:1; min-width:120px; background:white; border:2px solid var(--ring); border-radius:12px; padding:.6rem .8rem; text-align:center; color:var(--muted); font-weight:700;}
+    .step.active{ color:#fff; background:linear-gradient(180deg,var(--accent),var(--accent2)); border-color:transparent }
+    .stage{ position:relative; display:grid; place-items:center; padding:12px; border-radius:14px; border:2px dashed var(--ring); background: #fff; }
+    .wheel-wrap{ position:relative; width:min(76vw, 520px); max-width:520px; aspect-ratio:1/1; display:grid; place-items:center }
+    canvas{ width:100%; height:100%; border-radius:50%; background: radial-gradient(circle at 50% 50%, #fff, #ffe3ef 70%, #ffd5e7 100%); filter: drop-shadow(0 12px 24px rgba(255,0,90,.15))}
+    .pointer{ position:absolute; top:-8px; left:50%; transform:translateX(-50%); width:min(8vw, 46px); aspect-ratio:1/1.25; display:grid; place-items:center;}
+    .pointer::before{content:""; border-left:14px solid transparent; border-right:14px solid transparent; border-bottom:26px solid var(--accent);}
+    .pointer::after{ content:""; position:absolute; top:20px; width:16px; height:16px; border-radius:50%; background:#fff; border:2px solid var(--accent) }
+    .controls{ display:flex; gap:10px; justify-content:center; margin-top:16px; flex-wrap:wrap }
+    button{appearance:none; border:none; cursor:pointer; padding:.8rem 1.1rem; border-radius:12px; font-weight:800; letter-spacing:.3px; background: linear-gradient(180deg, #ff89b8, #ff6ea9); color:#fff; box-shadow: 0 8px 16px rgba(255,0,90,.18);}
+    button:disabled{ opacity:.6; cursor:not-allowed }
+    .result{ margin-top:6px; text-align:center; color:var(--muted); font-size:14px; min-height:1.4em }
+    .prize{ font-size:clamp(22px, 6vw, 32px); font-weight:900; color:var(--text) }
+    .summary h3{ margin:0 0 .5rem; font-size:18px }
+    .summary .box{background:white; border:2px solid var(--ring); border-radius:12px; padding:10px; margin-bottom:10px;}
+    .summary .box b{ color:var(--accent) }
+    .footer-tip{ text-align:center; color:var(--muted); font-size:12px; margin-top:8px }
+  </style>
+</head>
+<body>
+  <div class="hearts" aria-hidden="true"></div>
+  <div class="app">
+    <header>
+      <div class="ribbon">Let fate decide your dinner!</div>
+      <h1>Dinner Decider</h1>
+      <p class="subtitle">Spin to choose: Budget → Meal Set → Main Ingredient</p>
+    </header>
+
+    <div class="layout">
+      <!-- Left: Wheel -->
+      <section class="card">
+        <div class="steps" id="steps">
+          <div class="step active">① 菜錢 <small>$100~$500</small></div>
+          <div class="step">② 菜式配置 <small>幾菜幾湯</small></div>
+          <div class="step">③ 主食種類 <small>雞豬牛海鮮蔬</small></div>
+        </div>
+
+        <div class="stage">
+          <div class="wheel-wrap">
+            <div class="pointer" aria-hidden="true"></div>
+            <canvas id="wheel" width="520" height="520" aria-label="輪盤"></canvas>
+          </div>
+          <div class="controls">
+            <button id="spinAllBtn">一鍵轉完三步</button>
+            <button id="spinBtn">單步轉！</button>
+            <button id="nextBtn">下一步 ▶</button>
+            <button id="resetBtn">重置當前</button>
+          </div>
+          <p class="result" id="resultText"></p>
+          <div class="prize" id="prizeText"></div>
+          <p class="footer-tip">可按「一鍵轉完三步」自動完成，也能逐步轉動。</p>
+        </div>
+      </section>
+
+      <!-- Right: Summary -->
+      <aside class="card summary">
+        <h3>今日命運結果</h3>
+        <div class="box"><b>菜錢：</b><span id="sumBudget">—</span></div>
+        <div class="box"><b>菜式配置：</b><span id="sumCombo">—</span></div>
+        <div class="box"><b>主食種類：</b><span id="sumMain">—</span></div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+  // Floating hearts
+  (function hearts(){
+    const wrap = document.querySelector('.hearts');
+    const colors = ["#ffd7e6","#ffc0d9","#ffe2ef","#ffd0e0","#fff"];
+    for(let i=0;i<28;i++){
+      const h = document.createElement('div');
+      h.className='heart';
+      h.style.left = Math.random()*100 + 'vw';
+      h.style.animationDelay = (Math.random()*-12) + 's';
+      h.style.animationDuration = (10 + Math.random()*8) + 's';
+      h.style.background = colors[i % colors.length];
+      h.style.opacity = 0.35 + Math.random()*0.4;
+      h.style.transform = 'translateY('+(30+Math.random()*90)+'vh) rotate(45deg) scale(' + (0.6 + Math.random()*0.8) + ')';
+      wrap.appendChild(h);
+    }
+  })();
+
+  (function(){
+    // 3 wheels
+    const WHEELS=[
+      {labels:["$100","$200","$300","$400","$500"],colors:["#ff9ac2","#ffd166","#9dd6ff","#b5f5a5","#f7b0ff"]},
+      {labels:["一菜一湯","兩菜一湯","三菜一湯","四菜一湯"],colors:["#ff9ac2","#ffd166","#9dd6ff","#b5f5a5"]},
+      {labels:["雞","豬","牛","海鮮","全蔬食"],colors:["#ff9ac2","#ffd166","#9dd6ff","#b5f5a5","#f7b0ff"]}
+    ];
+
+    // canvas setup
+    const canvas=document.getElementById('wheel'), ctx=canvas.getContext('2d');
+    const W=canvas.width, H=canvas.height, cx=W/2, cy=H/2, r=Math.min(W,H)/2-12;
+    const toRad = d=>d*Math.PI/180;
+
+    let step=0, angle=0, spinning=false;
+
+    const spinBtn   = document.getElementById('spinBtn');
+    const spinAllBtn= document.getElementById('spinAllBtn');
+    const nextBtn   = document.getElementById('nextBtn');
+    const resetBtn  = document.getElementById('resetBtn');
+    const resultText= document.getElementById('resultText');
+    const prizeText = document.getElementById('prizeText');
+    const stepsEl   = document.getElementById('steps').children;
+
+    const sumBudget = document.getElementById('sumBudget');
+    const sumCombo  = document.getElementById('sumCombo');
+    const sumMain   = document.getElementById('sumMain');
+
+    function setActiveStep(i){
+      step = i;
+      for(let j=0;j<stepsEl.length;j++) stepsEl[j].classList.toggle('active', j===i);
+      angle = 0; prizeText.textContent = ""; resultText.textContent = "";
+      draw(0);
+    }
+
+    function draw(angleDeg){
+      const wheel=WHEELS[step]; const labels=wheel.labels; const n=labels.length; const sliceDeg=360/n; const halfSlice=sliceDeg/2;
+      ctx.clearRect(0,0,W,H);
+      ctx.save(); ctx.translate(cx,cy); ctx.rotate(toRad(angleDeg)); ctx.translate(-cx,-cy);
+
+      // ring glow
+      ctx.beginPath(); ctx.arc(cx,cy,r+6,0,Math.PI*2);
+      const ringGrad = ctx.createRadialGradient(cx,cy,r-30,cx,cy,r+8);
+      ringGrad.addColorStop(0, "rgba(255,110,169,.12)");
+      ringGrad.addColorStop(1, "rgba(255,110,169,0)");
+      ctx.strokeStyle = ringGrad; ctx.lineWidth=12; ctx.stroke();
+
+      for(let i=0;i<n;i++){
+        const startDeg=i*sliceDeg-halfSlice-90, endDeg=startDeg+sliceDeg;
+        ctx.beginPath(); ctx.moveTo(cx,cy); ctx.arc(cx,cy,r,toRad(startDeg),toRad(endDeg)); ctx.closePath();
+        ctx.fillStyle=wheel.colors[i%wheel.colors.length]; ctx.fill();
+        ctx.strokeStyle="rgba(91,51,72,.15)"; ctx.lineWidth=1.2; ctx.stroke();
+
+        // label
+        ctx.save();
+        const labelAngle=startDeg+halfSlice;
+        ctx.translate(cx,cy); ctx.rotate(toRad(labelAngle));
+        ctx.textAlign="right"; ctx.fillStyle="#5b3348"; ctx.font="800 18px ui-sans-serif, system-ui, -apple-system, 'Noto Sans TC'";
+        ctx.fillText(labels[i], r-18, 8);
+        ctx.restore();
+      }
+
+      // center circle
+      ctx.beginPath(); ctx.arc(cx,cy,56,0,Math.PI*2);
+      const cgrad = ctx.createLinearGradient(cx-40,cy-40,cx+40,cy+40);
+      cgrad.addColorStop(0,"#fff"); cgrad.addColorStop(1,"#ffd3e5");
+      ctx.fillStyle=cgrad; ctx.fill();
+
+      // Korean finger-heart icon (SVG -> Image)
+      const img = new Image();
+      img.onload = ()=>ctx.drawImage(img,cx-20,cy-20,40,40);
+      img.src = "data:image/svg+xml;base64,"+btoa(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%23ff6ea9' d='M12 3.1c-1.1-1-2.8-1-3.9 0-1.2 1-1.2 2.7 0 3.7l3.9 3.3 3.9-3.3c1.2-1 1.2-2.7 0-3.7-1.1-1-2.8-1-3.9 0z'/><path fill='%23ff6ea9' d='M7 12v8c0 .6.4 1 1 1h2v-6h2v6h2c.6 0 1-.4 1-1v-8H7z'/></svg>`);
+      ctx.restore();
+    }
+
+    function easeOutCubic(t){ return 1 - Math.pow(1 - t, 3); }
+
+    function spinOne(){
+      if(spinning) return;
+      spinning = true;
+      disableBtns(true);
+      resultText.textContent = "轉動中…";
+      prizeText.textContent = "";
+
+      const labels=WHEELS[step].labels, n=labels.length, sliceDeg=360/n, halfSlice=sliceDeg/2;
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const duration = reduceMotion ? 1200 : 4200;
+      const turns = 5 + Math.floor(Math.random()*4); // 5~8
+      const randomOffset = Math.random()*360;
+      const start = angle % 360;
+      const target = angle + turns*360 + randomOffset;
+
+      const t0 = performance.now();
+      function tick(now){
+        const t = Math.min(1, (now - t0)/duration);
+        const eased = easeOutCubic(t);
+        angle = start + (target - start) * eased;
+        draw(angle);
+        if(t<1) requestAnimationFrame(tick);
+        else finalize();
+      }
+      requestAnimationFrame(tick);
+
+      function finalize(){
+        const norm = ((angle % 360) + 360) % 360;
+        const index = Math.floor((norm + halfSlice) / sliceDeg) % n;
+        const prize = labels[index];
+        resultText.textContent = "結果";
+        prizeText.textContent = prize;
+        writeSummary(step, prize);
+        spinning = false;
+        disableBtns(false);
+      }
+    }
+
+    function writeSummary(stepIndex, value){
+      if(stepIndex===0) sumBudget.textContent=value;
+      if(stepIndex===1) sumCombo.textContent=value;
+      if(stepIndex===2) sumMain.textContent=value;
+    }
+
+    function next(){
+      if(step<2){
+        setActiveStep(step+1);
+      }
+    }
+
+    function resetCurrent(){
+      if(spinning) return;
+      angle=0; draw(0);
+      prizeText.textContent=""; resultText.textContent="";
+      if(step===0) sumBudget.textContent="—";
+      if(step===1) sumCombo.textContent="—";
+      if(step===2) sumMain.textContent="—";
+    }
+
+    function disableBtns(state){
+      spinBtn.disabled = state;
+      nextBtn.disabled = state;
+      resetBtn.disabled = state;
+      spinAllBtn.disabled = state;
+    }
+
+    async function spinAll(){
+      disableBtns(true);
+      for(let i=0;i<3;i++){
+        setActiveStep(i);
+        await new Promise(resolve=>{
+          const labels=WHEELS[i].labels, n=labels.length, sliceDeg=360/n, halfSlice=sliceDeg/2;
+          const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          const duration = reduceMotion ? 1000 : 3000;
+          const turns = 4 + Math.floor(Math.random()*3);
+          const randomOffset = Math.random()*360;
+          const start = angle % 360;
+          const target = angle + turns*360 + randomOffset;
+          const t0 = performance.now();
+          function tick(now){
+            const t = Math.min(1, (now - t0)/duration);
+            const eased = easeOutCubic(t);
+            angle = start + (target - start) * eased;
+            draw(angle);
+            if(t<1) requestAnimationFrame(tick);
+            else {
+              const norm = ((angle % 360) + 360) % 360;
+              const index = Math.floor((norm + halfSlice) / sliceDeg) % n;
+              const prize = labels[index];
+              writeSummary(i, prize);
+              resolve();
+            }
+          }
+          requestAnimationFrame(tick);
+        });
+      }
+      // show final on UI
+      resultText.textContent = "完成！";
+      prizeText.textContent = `${sumBudget.textContent}｜${sumCombo.textContent}｜${sumMain.textContent}`;
+      disableBtns(false);
+    }
+
+    // init
+    draw(0);
+    document.getElementById('spinBtn').addEventListener('click', spinOne, {passive:true});
+    document.getElementById('spinAllBtn').addEventListener('click', spinAll, {passive:true});
+    document.getElementById('nextBtn').addEventListener('click', next, {passive:true});
+    document.getElementById('resetBtn').addEventListener('click', resetCurrent, {passive:true});
+  })();
+  </script>
+</body>
+</html>
